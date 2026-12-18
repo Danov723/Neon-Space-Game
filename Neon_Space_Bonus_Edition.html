@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON SPACE — Power-up Edition</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#24205b 0%,#0b1028 55%,#060916 100%);font-family:Arial,sans-serif;color:#fff;display:flex;align-items:center;justify-content:center;padding:20px}
+.wrapper{width:min(940px,100%)}
+header{text-align:center;margin-bottom:17px}
+h1{font-size:clamp(32px,6vw,52px);letter-spacing:7px;color:#8cecff;text-shadow:0 0 12px #00bfff,0 0 30px #5b4dff}
+header p{color:#a9b7dc;font-size:12px;letter-spacing:3px;margin-top:7px}
+.hud{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}
+.panel{background:linear-gradient(145deg,rgba(30,42,91,.95),rgba(13,19,48,.95));border:1px solid #4264bb;border-radius:13px;padding:10px;text-align:center;box-shadow:0 0 16px #263e8b55}
+.panel small{display:block;color:#9db1e5;font-size:10px;letter-spacing:2px;margin-bottom:5px}
+.panel strong{font-size:20px;color:#8cecff;text-shadow:0 0 9px #00cfff}
+.stage{position:relative;border:2px solid #5879dc;border-radius:17px;overflow:hidden;box-shadow:0 0 28px #3754c477;background:#080d29}
+canvas{display:block;width:100%;height:auto}
+.overlay{position:absolute;inset:0;background:rgba(5,8,28,.86);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:15px}
+.overlay h2{font-size:clamp(27px,5vw,42px);color:#ffe27a;text-shadow:0 0 15px #ffb52c}
+.overlay p{max-width:500px;line-height:1.65;color:#d4defe}
+button{border:0;border-radius:10px;padding:13px 30px;color:#08132c;font-weight:bold;font-size:16px;background:linear-gradient(100deg,#8cf5ff,#a99bff);cursor:pointer;box-shadow:0 0 18px #49dfff66;transition:.2s}
+button:hover{transform:translateY(-2px);box-shadow:0 0 25px #49dfff}
+.bottom{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:13px;color:#aebde2;font-size:12px}
+.bottom b{color:#ffe27a}
+@media(max-width:600px){body{padding:9px}.hud{grid-template-columns:repeat(2,1fr);gap:6px}.panel{padding:8px}.panel strong{font-size:17px}.bottom{justify-content:center;text-align:center}}
+</style>
+</head>
+<body>
+<div class="wrapper">
+<header><h1>NEON SPACE</h1><p>2D PIXEL ARCADE • POWER-UP EDITION</p></header>
+<div class="hud">
+ <div class="panel"><small>SCORE</small><strong id="score">0000</strong></div>
+ <div class="panel"><small>LIVES</small><strong id="lives">♥ ♥ ♥</strong></div>
+ <div class="panel"><small>TIME</small><strong id="time">60</strong></div>
+ <div class="panel"><small>BONUS</small><strong id="bonus">—</strong></div>
+</div>
+<div class="stage">
+<canvas id="game" width="900" height="520"></canvas>
+<div class="overlay" id="overlay">
+ <h2 id="headline">🚀 GALAXY MISSION</h2>
+ <p id="description">Жұлдыздарды жинап, метеориттерден қаш! Аспаннан түсетін бонус капсулаларын ұста: қалқан сені қорғайды, ал жылдам оқ ату метеориттерді жояды.</p>
+ <button id="start">START MISSION</button>
+</div>
+</div>
+<div class="bottom">
+<span>◀ ▶ немесе A / D — қозғалу</span>
+<span><b>SPACE</b> — ату</span>
+<span>🛡 Қалқан және ⚡ жылдам ату — 12 секунд</span>
+</div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+let ship,stars,rocks,bullets,powerups,particles,score,lives,time,playing,raf,timer,starTimer,rockTimer,powerTimer,shotTimer;
+let keys={},shieldUntil=0,rapidUntil=0,lastShot=0,hitUntil=0,shake=0,bgStars=[];
+for(let i=0;i<140;i++)bgStars.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.7+.3,a:Math.random()*.7+.2});
+function reset(){ship={x:W/2,y:H-72,speed:6};stars=[];rocks=[];bullets=[];powerups=[];particles=[];score=0;lives=3;time=60;shieldUntil=0;rapidUntil=0;hitUntil=0;shake=0;updateHUD()}
+function active(until){return performance.now()<until}
+function updateHUD(){
+ document.getElementById('score').textContent=String(score).padStart(4,'0');
+ document.getElementById('lives').textContent='♥ '.repeat(lives)+'♡ '.repeat(3-lives);
+ document.getElementById('time').textContent=time;
+ let b=active(shieldUntil)?'🛡 '+Math.ceil((shieldUntil-performance.now())/1000)+'s':active(rapidUntil)?'⚡ '+Math.ceil((rapidUntil-performance.now())/1000)+'s':'—';
+ document.getElementById('bonus').textContent=b;
+}
+function polygon(points,fill,stroke='#10142d',line=3){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.lineWidth=line;ctx.strokeStyle=stroke;ctx.stroke()}
+function drawBackground(){
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#111944');g.addColorStop(.6,'#10102f');g.addColorStop(1,'#21134b');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.globalAlpha=.13;ctx.fillStyle='#a33dff';ctx.beginPath();ctx.ellipse(180,260,250,90,-.5,0,Math.PI*2);ctx.fill();ctx.fillStyle='#268cff';ctx.beginPath();ctx.ellipse(730,180,210,70,.55,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ bgStars.forEach(s=>{ctx.globalAlpha=s.a;ctx.fillStyle='#d9edff';ctx.fillRect(s.x,s.y,s.r*2,s.r*2)});ctx.globalAlpha=1;
+}
+function drawShip(){
+ if(active(hitUntil)&&Math.floor(performance.now()/90)%2===0)return;
+ ctx.save();ctx.translate(ship.x,ship.y);
+ ctx.shadowBlur=18;ctx.shadowColor='#00d9ff';ctx.fillStyle='#19cfff';ctx.beginPath();ctx.moveTo(-10,19);ctx.lineTo(-5,39+Math.random()*8);ctx.lineTo(0,25);ctx.lineTo(5,39+Math.random()*8);ctx.lineTo(10,19);ctx.fill();ctx.shadowBlur=0;
+ polygon([[-17,8],[-31,24],[-23,-2],[-12,-12]],'#ed526f');polygon([[17,8],[31,24],[23,-2],[12,-12]],'#ed526f');polygon([[-13,23],[-17,-12],[0,-31],[17,-12],[13,23]],'#d9f5ff');polygon([[-7,5],[-5,-15],[0,-23],[5,-15],[7,5]],'#277bdb','#142653',2);
+ ctx.fillStyle='#83f4ff';ctx.fillRect(-3,-13,6,11);ctx.fillStyle='#ffdf76';ctx.fillRect(-5,18,10,4);
+ if(active(shieldUntil)){ctx.strokeStyle='#4df5ff';ctx.lineWidth=4;ctx.shadowBlur=20;ctx.shadowColor='#00dfff';ctx.beginPath();ctx.ellipse(0,0,39,45,0,0,Math.PI*2);ctx.stroke()}
+ ctx.restore();
+}
+function drawStar(s){ctx.save();ctx.translate(s.x,s.y);ctx.rotate(s.spin);ctx.shadowBlur=15;ctx.shadowColor='#ffce35';ctx.fillStyle='#ffdf55';ctx.strokeStyle='#ff9f22';ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<10;i++){let r=i%2===0?13:6,a=-Math.PI/2+i*Math.PI/5;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.closePath();ctx.fill();ctx.stroke();ctx.restore()}
+function drawRock(r){ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.rot);ctx.shadowBlur=8;ctx.shadowColor='#a18bd5';polygon([[-r.r*.8,-r.r*.5],[-r.r*.35,-r.r],[r.r*.45,-r.r*.85],[r.r,-r.r*.2],[r.r*.8,r.r*.55],[r.r*.1,r.r],[-r.r*.65,r.r*.7],[-r.r,-r.r*.1]],'#81749f','#332d59',4);ctx.shadowBlur=0;ctx.fillStyle='#51466e';[[-7,-5,5],[8,5,4],[0,12,3]].forEach(p=>{ctx.beginPath();ctx.arc(p[0],p[1],p[2],0,Math.PI*2);ctx.fill()});ctx.restore()}
+function burst(x,y,color,big=false){let n=big?28:10;for(let i=0;i<n;i++){let a=Math.random()*Math.PI*2,v=Math.random()*(big?7:4)+1;particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:big?40:25,max:big?40:25,color,size:Math.random()*4+2})}}
+function drawParticles(){particles.forEach(p=>{ctx.globalAlpha=p.life/p.max;ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,p.size,p.size);p.x+=p.vx;p.y+=p.vy;p.vx*=.98;p.vy*=.98;p.life--});ctx.globalAlpha=1;particles=particles.filter(p=>p.life>0)}
+function drawBullet(b){ctx.save();ctx.shadowBlur=15;ctx.shadowColor='#38eaff';ctx.fillStyle='#b8ffff';ctx.fillRect(b.x-3,b.y-12,6,19);ctx.fillStyle='#16bfff';ctx.fillRect(b.x-2,b.y-8,4,14);ctx.restore()}
+function drawPower(p){
+ ctx.save();ctx.translate(p.x,p.y);let shield=p.type==='shield';ctx.shadowBlur=20;ctx.shadowColor=shield?'#37eaff':'#ffe34d';ctx.fillStyle=shield?'#123e79':'#604214';ctx.strokeStyle=shield?'#5cf4ff':'#ffe36a';ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(-17,-17,34,34,9);ctx.fill();ctx.stroke();ctx.shadowBlur=0;ctx.font='22px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(shield?'🛡':'⚡',0,1);ctx.restore();
+}
+function spawnStar(){stars.push({x:25+Math.random()*(W-50),y:-20,spin:0,speed:2.5+Math.random()*1.2})}
+function spawnRock(){let r=18+Math.random()*13;rocks.push({x:r+Math.random()*(W-r*2),y:-35,r,speed:2.5+Math.random()*2,rot:Math.random()*6})}
+function spawnPower(){powerups.push({x:35+Math.random()*(W-70),y:-25,type:Math.random()<.5?'shield':'rapid',speed:2.1})}
+function collision(a,b,range){return Math.hypot(a.x-b.x,a.y-b.y)<range}
+function shoot(){let now=performance.now(),delay=active(rapidUntil)?170:430;if(now-lastShot>delay){bullets.push({x:ship.x-10,y:ship.y-28,speed:9});bullets.push({x:ship.x+10,y:ship.y-28,speed:9});lastShot=now}}
+function update(){
+ if(!playing)return;
+ drawBackground();
+ if(keys.ArrowLeft||keys.a||keys.A)ship.x-=ship.speed;if(keys.ArrowRight||keys.d||keys.D)ship.x+=ship.speed;ship.x=Math.max(32,Math.min(W-32,ship.x));
+ if(keys[' ']||keys.Space)shoot();
+ stars.forEach(s=>{s.y+=s.speed;s.spin+=.04;drawStar(s)});rocks.forEach(r=>{r.y+=r.speed;r.rot+=.015;drawRock(r)});
+ powerups.forEach(p=>{p.y+=p.speed;drawPower(p)});bullets.forEach(b=>{b.y-=b.speed;drawBullet(b)});
+ for(let i=stars.length-1;i>=0;i--)if(collision(ship,stars[i],27)){score+=10;burst(stars[i].x,stars[i].y,'#ffe36e');stars.splice(i,1);updateHUD()}
+ for(let i=powerups.length-1;i>=0;i--)if(collision(ship,powerups[i],34)){let p=powerups[i];if(p.type==='shield')shieldUntil=performance.now()+12000;else rapidUntil=performance.now()+12000;burst(p.x,p.y,p.type==='shield'?'#45eaff':'#ffe34d',true);powerups.splice(i,1);updateHUD()}
+ for(let i=bullets.length-1;i>=0;i--){let b=bullets[i],removed=false;for(let j=rocks.length-1;j>=0;j--){if(collision(b,rocks[j],rocks[j].r+5)){burst(rocks[j].x,rocks[j].y,'#ffad68',true);rocks.splice(j,1);bullets.splice(i,1);score+=5;updateHUD();removed=true;break}}if(!removed&&b.y<-20)bullets.splice(i,1)}
+ for(let i=rocks.length-1;i>=0;i--){if(collision(ship,rocks[i],rocks[i].r+19)){let r=rocks[i];rocks.splice(i,1);burst(r.x,r.y,'#ff8a55',true);shake=12;if(!active(shieldUntil)&&!active(hitUntil)){lives--;hitUntil=performance.now()+1400;updateHUD();if(lives<=0){finish(false);return}}}}
+ drawParticles();drawShip();
+ stars=stars.filter(s=>s.y<H+30);rocks=rocks.filter(r=>r.y<H+40);powerups=powerups.filter(p=>p.y<H+30);bullets=bullets.filter(b=>b.y>-30);
+ if(shake>0)shake--;
+ if(active(shieldUntil)||active(rapidUntil))updateHUD();
+ raf=requestAnimationFrame(update);
+}
+function finish(won){playing=false;clearInterval(timer);clearInterval(spawnStarTimer);clearInterval(spawnRockTimer);clearInterval(powerTimer);cancelAnimationFrame(raf);document.getElementById('overlay').style.display='flex';document.getElementById('headline').textContent=won?'MISSION COMPLETE!':'GAME OVER';document.getElementById('description').textContent='Сенің ұпайың: '+score+'. Бонустарды пайдаланып, тағы да рекорд жаңарт!';document.getElementById('start').textContent='PLAY AGAIN'}
+let spawnStarTimer,spawnRockTimer;
+function start(){
+ clearInterval(timer);clearInterval(spawnStarTimer);clearInterval(spawnRockTimer);clearInterval(powerTimer);cancelAnimationFrame(raf);
+ reset();playing=true;document.getElementById('overlay').style.display='none';
+ spawnStarTimer=setInterval(()=>{if(playing)spawnStar()},850);spawnRockTimer=setInterval(()=>{if(playing)spawnRock()},1250);powerTimer=setInterval(()=>{if(playing)spawnPower()},8500);
+ timer=setInterval(()=>{time--;updateHUD();if(time<=0)finish(true)},1000);update();
+}
+document.getElementById('start').addEventListener('click',start);
+document.addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+document.addEventListener('keyup',e=>keys[e.key]=false);
+reset();drawBackground();drawShip();
+</script>
+</body>
+</html>
